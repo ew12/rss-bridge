@@ -2,7 +2,7 @@
 
 class IPBBridge extends FeedExpander
 {
-    const NAME = 'IPB Bridge';
+    const NAME = 'IPB';
     const URI = 'https://www.invisionpower.com';
     const DESCRIPTION = 'Returns feeds for forums powered by IPB';
     const MAINTAINER = 'logmanoriginal';
@@ -44,7 +44,7 @@ class IPBBridge extends FeedExpander
         switch (parse_url($this->getInput('uri'), PHP_URL_PATH)) {
             case null:
             case '/index.php':
-                returnClientError('Provided URI is invalid!');
+                throwClientException('Provided URI is invalid!');
                 break;
             default:
                 break;
@@ -55,10 +55,14 @@ class IPBBridge extends FeedExpander
 
         // Forums might provide feeds, though that's optional *facepalm*
         // Let's check if there is a valid feed available
-        $headers = get_headers($uri . '.xml');
-
-        if ($headers[0] === 'HTTP/1.1 200 OK') { // Heureka! It's a valid feed!
-            return $this->collectExpandableDatas($uri . '.xml');
+        try {
+            $response = getContents($uri . '.xml', [], [], true);
+            if ($response->isOK()) {
+                $this->collectExpandableDatas($uri . '.xml');
+                return;
+            }
+        } catch (HttpException $e) {
+            // pass
         }
 
         // No valid feed, so do it the hard way
@@ -75,7 +79,7 @@ class IPBBridge extends FeedExpander
                 $this->collectForum($html);
                 break;
             default:
-                returnClientError('Unknown type!');
+                throwClientException('Unknown type!');
                 break;
         }
     }
@@ -106,7 +110,7 @@ class IPBBridge extends FeedExpander
                 $this->collectForumTable($html);
                 break;
             default:
-                returnClientError('Unknown forum format!');
+                throwClientException('Unknown forum format!');
                 break;
         }
     }
@@ -159,7 +163,7 @@ class IPBBridge extends FeedExpander
                 $this->collectTopicHistory($html, $limit, 'collectTopicDiv');
                 break;
             default:
-                returnClientError('Unknown topic format!');
+                throwClientException('Unknown topic format!');
                 break;
         }
     }
@@ -168,7 +172,7 @@ class IPBBridge extends FeedExpander
     {
         // Make sure the callback is valid!
         if (!method_exists($this, $callback)) {
-            returnServerError('Unknown function (\'' . $callback . '\')!');
+            throwServerException('Unknown function (\'' . $callback . '\')!');
         }
 
         $next = null; // Holds the URI of the next page

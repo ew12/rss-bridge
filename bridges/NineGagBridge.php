@@ -2,7 +2,7 @@
 
 class NineGagBridge extends BridgeAbstract
 {
-    const NAME = '9gag Bridge';
+    const NAME = '9gag';
     const URI = 'https://9gag.com/';
     const DESCRIPTION = 'Returns latest quotes from 9gag.';
     const MAINTAINER = 'ZeNairolf';
@@ -171,7 +171,9 @@ class NineGagBridge extends BridgeAbstract
                 $item['title'] = $post['title'];
                 $item['content'] = self::getContent($post);
                 $item['categories'] = self::getCategories($post);
-                $item['timestamp'] = self::getTimestamp($post);
+
+                // TODO: Add timestamp
+                // $item['timestamp'] =
 
                 $this->items[] = $item;
             }
@@ -357,15 +359,5 @@ class NineGagBridge extends BridgeAbstract
         }
 
         return $postSections;
-    }
-
-    protected static function getTimestamp($post)
-    {
-        $url = $post['images']['image460']['url'];
-        $headers = get_headers($url, true);
-        $date = $headers['Date'];
-        $time = strtotime($date);
-
-        return $time;
     }
 }

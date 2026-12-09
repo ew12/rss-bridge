@@ -41,11 +41,7 @@ class NurembergerNachrichtenBridge extends BridgeAbstract
     public function collectData()
     {
         $region = $this->getInput('region');
-        if (
-            $region === 'neustadt-aisch-bad-windsheim' ||
-            $region === 'erlangen-hoechstadt' ||
-            $region === ''
-        ) {
+        if (!in_array($region, ['erlangen', 'fuerth', 'nuernberg'], true)) {
             $region = 'region/' . $region;
         }
         $url = self::URI . '/' . $region;
@@ -66,7 +62,7 @@ class NurembergerNachrichtenBridge extends BridgeAbstract
             // exclude nn+ articles if desired
             if (
                 $this->getInput('hideNNPlus') &&
-                $articleContent->find('div[class=paywall]')
+                $articleContent->find('span[class=icon-nnplus]')
             ) {
                 continue;
             }
@@ -84,6 +80,7 @@ class NurembergerNachrichtenBridge extends BridgeAbstract
         defaultLinkTo($article, self::URI);
 
         $item['uri'] = $link;
+        $item['uid'] = hash('sha256', $link);
 
         $author = $article->find('.article__author', 1);
         if ($author !== null) {

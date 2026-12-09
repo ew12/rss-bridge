@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 class GoComicsBridge extends BridgeAbstract
 {
     const MAINTAINER = 'TReKiE';
@@ -24,32 +26,76 @@ class GoComicsBridge extends BridgeAbstract
             'name' => 'Limit',
             'type' => 'number',
             'title' => 'The number of recent comics to get',
-            'defaultValue' => 5
+            'defaultValue' => 2
         ]
     ]];
 
     public function collectData()
     {
         $link = $this->getURI();
+        $header = [
+            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36'
+        ];
+        try {
+            $landingpage = getSimpleHTMLDOM($link, $header);
+        } catch (HttpException $e) {
+            if ($e->getCode() === 403) {
+                throw new \Exception(<<<'MSG'
+                    The server returned 403 Forbidden.  
+                    This is likely GoComics\' use of Bunny Shield blocking requests from this bridge.  Try reducing your feed update 
+                    frequency, running your own RSS-Bridge instance, or hosting an instance from a different IP/location.
+                    MSG
+                    , 403);
+            }
+            throw $e;
+        }
+
+        $element = $landingpage->find('div[data-post-url]', 0);
+        $comicFound = false;
+        if ($element) {
+            $link = $element->getAttribute('data-post-url');
+            $comicFound = true;
+        } else {
+            $conversationNode = $landingpage->find('vf-conversations', 0);
+            $conversationId = $conversationNode ? $conversationNode->getAttribute('vf-container-id') : null;
+
+            if ($conversationId !== null) {
+                $containerDate = '/^' . preg_quote($this->getInput('comicname'), '/') . '-(\d{4})-(\d{2})-(\d{2})$/';
+                if (preg_match($containerDate, $conversationId, $matches)) {
+                    $year = $matches[1];
+                    $month = $matches[2];
+                    $day = $matches[3];
+                    $link = sprintf('%s/%s/%s/%s', $link, $year, $month, $day);
+                    $comicFound = true;
+                }
+            }
+        }
+
+        if (!$comicFound) { // fallback if both methods failed (assumes daily comic)
+            $prevbutton = $landingpage->find('a[class*="ComicNavigation-module-scss-module__"]', 0);
+
+            if (!$prevbutton || empty($prevbutton->href)) {
+                throw new \Exception('Could not find the previous comic URL. Please create a new GitHub issue.');
+            }
+            if (preg_match('/(\d{4}\/\d{2}\/\d{2})/', $prevbutton->href, $nclmatches)) {
+                $nextdate = new DateTime($nclmatches[1]);
+                $nextdate = $nextdate->modify('+1 day')->format('Y/m/d');
+                $link = $link . '/' . $nextdate;
+            } else {
+                throw new \Exception('Could not parse the previous comic URL. Please create a new GitHub issue.');
+            }
+        }
 
         for ($i = 0; $i < $this->getInput('limit'); $i++) {
-            $html = getSimpleHTMLDOM($link);
-            // get json data from the first page
-            $json = $html->find('div.ComicViewer_comicViewer__comic__oftX6 script[type="application/ld+json"]', 0)->innertext;
-            $data = json_decode($json, false);
+            $html = getSimpleHTMLDOMCached($link, 86400, $header);
+
+            $imagelink = $html->find('meta[property="og:image"]', 0)->content;
+
+            $title = $html->find('meta[property="og:title"]', 0)->content;
+            preg_match('/by (.*?) for/', $title, $authormatches);
+            $author = $authormatches[1] ?? 'GoComics';
 
             $item = [];
-
-            $author = $data->author->name;
-            $imagelink = $data->contentUrl;
-            $date = $data->datePublished;
-            $title = $data->name . ' - GoComics';
-
-            // get a permlink for this day's comic if there isn't one specified
-            if ($link === $this->getURI()) {
-                $link = $this->getURI() . '/' . DateTime::createFromFormat('F j, Y', $date)->format('Y/m/d');
-            }
-
             $item['id'] = $imagelink;
             $item['uri'] = $link;
             $item['author'] = $author;
@@ -57,11 +103,22 @@ class GoComicsBridge extends BridgeAbstract
             if ($this->getInput('date-in-title') === true) {
                 $item['title'] = $title;
             }
-            $item['timestamp'] = DateTime::createFromFormat('F j, Y', $date)->setTime(0, 0, 0)->getTimestamp();
+
+            $parts = explode('/', $link);
+            $date = DateTime::createFromFormat('Y/m/d', implode('/', array_slice($parts, -3)));
+            if ($date) {
+                $item['timestamp'] = $date->setTime(0, 0, 0)->getTimestamp();
+            }
+
             $item['content'] = '<img src="' . $imagelink . '" />';
 
-            $link = rtrim(self::URI, '/') . $html->find('.Controls_controls__button_previous__P4LhX', 0)->href;
             $this->items[] = $item;
+
+            $button_previous = $html->find('a[class*="__controls__button_previous"]', 0);
+            if (! $button_previous) {
+                break;
+            }
+            $link = rtrim(self::URI, '/') . $button_previous->href;
         }
     }
 

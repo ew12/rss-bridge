@@ -6,7 +6,7 @@
  */
 class PixivBridge extends BridgeAbstract
 {
-    const NAME = 'Pixiv Bridge';
+    const NAME = 'Pixiv';
     const URI = 'https://www.pixiv.net/';
     const CACHE_TIMEOUT = 86400; // 24h
     const DESCRIPTION = 'Returns the tag search from pixiv.net';
@@ -132,7 +132,7 @@ class PixivBridge extends BridgeAbstract
                     . '/profile/top';
                 break;
             default:
-                returnClientError('Invalid Context');
+                throwClientException('Invalid Context');
         }
         return $uri;
     }
@@ -287,7 +287,7 @@ class PixivBridge extends BridgeAbstract
             if (
                 !(strlen($proxy) > 0 && preg_match('/https?:\/\/.*/', $proxy))
             ) {
-                returnServerError('Invalid proxy_url value set. The proxy must include the HTTP/S at the beginning of the url.');
+                throwServerException('Invalid proxy_url value set. The proxy must include the HTTP/S at the beginning of the url.');
             }
         }
 

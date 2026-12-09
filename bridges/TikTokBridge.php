@@ -2,7 +2,7 @@
 
 class TikTokBridge extends BridgeAbstract
 {
-    const NAME = 'TikTok Bridge';
+    const NAME = 'TikTok';
     const URI = 'https://www.tiktok.com';
     const DESCRIPTION = 'Returns posts';
     const MAINTAINER = 'VerifiedJoseph';
@@ -18,40 +18,87 @@ class TikTokBridge extends BridgeAbstract
 
     const TEST_DETECT_PARAMETERS = [
         'https://www.tiktok.com/@tiktok' => [
-            'context' => 'By user', 'username' => '@tiktok'
+            'context' => 'By user',
+            'username' => '@tiktok',
         ]
     ];
 
-    const CACHE_TIMEOUT = 900; // 15 minutes
+    const CACHE_TIMEOUT = 60 * 60; // 1h
 
     public function collectData()
     {
         $html = getSimpleHTMLDOMCached('https://www.tiktok.com/embed/' . $this->processUsername());
-
-        $author = $html->find('span[data-e2e=creator-profile-userInfo-TUXText]', 0)->plaintext ?? self::NAME;
         $authorProfilePicture = $html->find('img[data-e2e=creator-profile-userInfo-Avatar]', 0)->src ?? '';
 
         $videos = $html->find('div[data-e2e=common-videoList-VideoContainer]');
 
+        $embeddedVideos = [];
+        $stateScript = $html->find('script[id=__FRONTITY_CONNECT_STATE__]', 0);
+        if ($stateScript) {
+            $state = json_decode($stateScript->innertext, true);
+            foreach (($state['source']['data'] ?? []) as $page) {
+                foreach ((is_array($page) ? ($page['videoList'] ?? []) : []) as $embeddedVideo) {
+                    if (isset($embeddedVideo['id'])) {
+                        $embeddedVideos[$embeddedVideo['id']] = $embeddedVideo;
+                    }
+                }
+            }
+        }
+
         foreach ($videos as $video) {
             $item = [];
 
-            // Omit query string (remove tracking parameters)
             $a = $video->find('a', 0);
             $href = $a->href;
             $parsedUrl = parse_url($href);
             $url = $parsedUrl['scheme'] . '://' . $parsedUrl['host'] . '/' . ltrim($parsedUrl['path'], '/');
 
-            $image = $video->find('video', 0)->poster;
+            $videoEmbedData = null;
+            $videoId = preg_match('#/video/(\d+)#', $url, $idMatch) ? $idMatch[1] : '';
+
+            if (isset($embeddedVideos[$videoId])) {
+                $embeddedVideo = $embeddedVideos[$videoId];
+                $videoEmbedData = new \stdClass();
+                $videoEmbedData->title = ($embeddedVideo['desc'] ?? '') !== '' ? $embeddedVideo['desc'] : $url;
+                $videoEmbedData->thumbnail_url = $embeddedVideo['coverUrl'] ?? '';
+                $videoEmbedData->author_unique_id = $embeddedVideo['authorUniqueId'] ?? '';
+            } else {
+                $json = null;
+
+                $attempts = 0;
+                do {
+                    try {
+                        $json = getContents('https://www.tiktok.com/oembed?url=' . $url);
+                    } catch (HttpException $e) {
+                        $attempts++;
+                        continue;
+                    }
+                    break;
+                } while ($attempts < 3);
+
+                $videoEmbedData = $json ? json_decode($json) : null;
+            }
+
+            if (!is_object($videoEmbedData) || !isset($videoEmbedData->title)) {
+                $videoEmbedData = new \stdClass();
+                $videoEmbedData->title = $url;
+                $videoEmbedData->thumbnail_url = '';
+                $videoEmbedData->author_unique_id = '';
+            }
+
+            $title = $videoEmbedData->title;
+            $titleHtml = htmlspecialchars($title);
+            $image = $videoEmbedData->thumbnail_url ?? '';
             $views = $video->find('div[data-e2e=common-Video-Count]', 0)->plaintext;
 
             $enclosures = [$image, $authorProfilePicture];
 
             $item['uri'] = $url;
-            $item['title'] = 'Video';
-            $item['author'] = '@' . $author;
+            $item['title'] = $title;
+            $item['author'] = '@' . ($videoEmbedData->author_unique_id ?? '');
             $item['enclosures'] = $enclosures;
             $item['content'] = <<<EOD
+<p>{$titleHtml}</p>
 <a href="{$url}"><img src="{$image}"/></a>
 <p>{$views} views<p><br/>
 EOD;

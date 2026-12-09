@@ -1,5 +1,30 @@
 <?php
 
+function get_sitemap(string $url): array
+{
+    $doc = new \DOMDocument();
+    $doc->loadXML(getContents($url));
+    $urls = [];
+
+    foreach ($doc->getElementsByTagName('url') as $url) {
+        $item = [
+            'loc'           => $url->getElementsByTagName('loc')->item(0)->nodeValue ?? null,
+            'lastmod'       => $url->getElementsByTagName('lastmod')->item(0)->nodeValue ?? null,
+            'changefreq'    => $url->getElementsByTagName('changefreq')->item(0)->nodeValue ?? null,
+            'priority'      => $url->getElementsByTagName('priority')->item(0)->nodeValue ?? null,
+        ];
+
+        $news = $url->getElementsByTagNameNS('http://www.google.com/schemas/sitemap-news/0.9', '*');
+        foreach ($news as $element) {
+            $localName = $element->localName;
+            $prefix = $element->prefix;
+            $item[$prefix][$localName] = $element->nodeValue;
+        }
+        $urls[] = $item;
+    }
+    return $urls;
+}
+
 /**
  * Fetch data from an http url
  *
@@ -22,13 +47,22 @@ function getContents(
     /** @var CacheInterface $cache */
     $cache = $container['cache'];
 
-    // TODO: consider url validation at this point
+    $url = Url::normalizeScheme($url);
+
+    if (! Url::validate($url)) {
+        throw new \Exception(sprintf('Invalid URL: %s', $url));
+    }
+
+    $urlObject = Url::fromString($url);
+    $urlNormalized = $urlObject->normalize();
 
     $config = [
         'useragent'     => Configuration::getConfig('http', 'useragent'),
         'timeout'       => Configuration::getConfig('http', 'timeout'),
         'retries'       => Configuration::getConfig('http', 'retries'),
         'curl_options'  => $curlOptions,
+        'follow'        => Configuration::getConfig('http', 'follow'),
+        'dns'           => [],
     ];
 
     $httpHeadersNormalized = [];
@@ -64,19 +98,7 @@ function getContents(
         }
     }
 
-    // Snagged from https://github.com/lwthiker/curl-impersonate/blob/main/firefox/curl_ff102
-    $defaultHttpHeaders = [
-        'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-        'Accept-Language' => 'en-US,en;q=0.5',
-        'Upgrade-Insecure-Requests' => '1',
-        'Sec-Fetch-Dest' => 'document',
-        'Sec-Fetch-Mode' => 'navigate',
-        'Sec-Fetch-Site' => 'none',
-        'Sec-Fetch-User' => '?1',
-        'TE' => 'trailers',
-    ];
-
-    $config['headers'] = array_merge($defaultHttpHeaders, $httpHeadersNormalized);
+    $config['headers'] = $httpHeadersNormalized;
 
     $maxFileSize = Configuration::getConfig('http', 'max_filesize');
     if ($maxFileSize) {
@@ -88,7 +110,29 @@ function getContents(
         $config['proxy'] = Configuration::getConfig('proxy', 'url');
     }
 
-    $response = $httpClient->request($url, $config);
+    $host = $urlObject->getHost();
+    if (Ipv4Address::validate($host)) {
+        $ip = Ipv4Address::fromString($host);
+    } else {
+        // Prevent DNS-rebinding
+        $records = fetch_dns_record($host);
+        $record = $records[array_rand($records)];
+        $ip = $record['ip'];
+        $ip = Ipv4Address::fromString($ip);
+        $config['dns'] = [
+            sprintf('%s:%s:%s', $host, $urlObject->getPort(), $ip),
+        ];
+    }
+
+    if (! Configuration::getConfig('http', 'allow_private_addresses') && $ip->isPrivate()) {
+        throw new Exception(sprintf('Private addresses disallowed: %s (%s)', $ip, $host));
+    }
+
+    if (! Configuration::getConfig('http', 'allow_reserved_addresses') && $ip->isReserved()) {
+        throw new Exception(sprintf('Reserved addresses disallowed: %s (%s)', $ip, $host));
+    }
+
+    $response = $httpClient->request($urlNormalized, $config);
 
     switch ($response->getCode()) {
         case 200:
@@ -108,8 +152,7 @@ function getContents(
         case 301:
         case 302:
         case 303:
-            // todo: cache
-            break;
+            throw HttpException::fromResponse($response, $url);
         case 304:
             // Not Modified
             $response = $response->withBody($cachedResponse->getBody());
@@ -202,7 +245,6 @@ function getSimpleHTMLDOM(
  * when returning plaintext.
  * @param string $defaultSpanText Specifies the replacement text for `<span />`
  * tags when returning plaintext.
- * @return false|simple_html_dom Contents as simplehtmldom object.
  */
 function getSimpleHTMLDOMCached(
     $url,
@@ -215,7 +257,7 @@ function getSimpleHTMLDOMCached(
     $stripRN = true,
     $defaultBRText = DEFAULT_BR_TEXT,
     $defaultSpanText = DEFAULT_SPAN_TEXT
-) {
+): \simple_html_dom {
     global $container;
 
     /** @var CacheInterface $cache */

@@ -3,7 +3,7 @@
 class GoodreadsBridge extends BridgeAbstract
 {
     const MAINTAINER = 'captn3m0';
-    const NAME = 'Goodreads Bridge';
+    const NAME = 'Goodreads';
     const URI = 'https://www.goodreads.com/';
     const CACHE_TIMEOUT = 0; // 30min
     const DESCRIPTION = 'Various RSS feeds from Goodreads';
@@ -33,13 +33,13 @@ class GoodreadsBridge extends BridgeAbstract
 
     private function collectAuthorBooks($url)
     {
-        $regex = '/goodreads\.com\/author\/show\/(\d+)/';
+        $regex = '/goodreads\.com\/author\/show\/(\d+[^\/?#]*)/';
 
         preg_match($regex, $url, $matches);
 
-        $authorId = $matches[1];
+        $authorSlug = $matches[1];
 
-        $authorListUrl = "https://www.goodreads.com/author/list/$authorId?sort=original_publication_year";
+        $authorListUrl = "https://www.goodreads.com/author/list/$authorSlug?sort=original_publication_year";
 
         $html = getSimpleHTMLDOMCached($authorListUrl, self::CACHE_TIMEOUT);
 
@@ -54,7 +54,7 @@ class GoodreadsBridge extends BridgeAbstract
                 // but we can't pick a dynamic date either to keep clients from getting
                 // confused. So we pick a guaranteed date of 1st-Jan instead.
                 $date = $matches[1] . '-01-01';
-            } elseif ($this->getInput('published_only') !== 'checked') {
+            } elseif (!$this->getInput('published_only')) {
                 // We can return unpublished books as well
                 $date = date('Y-01-01');
             } else {

@@ -13,11 +13,11 @@ class AnisearchBridge extends BridgeAbstract
             'type' => 'list',
             'values' => [
                 'DE'
-                => 'https://www.anisearch.de/anime/index/page-1?char=all&synchro=de&sort=date&order=desc&view=4',
+                => 'https://www.anisearch.de/anime/index/page-1?char=all&dubbed=de&sort=newest&order=desc&view=4',
                 'EN'
-                => 'https://www.anisearch.de/anime/index/page-1?char=all&synchro=en&sort=date&order=desc&view=4',
+                => 'https://www.anisearch.de/anime/index/page-1?char=all&dubbed=en&sort=newest&order=desc&view=4',
                 'JP'
-                => 'https://www.anisearch.de/anime/index/page-1?char=all&synchro=ja&sort=date&order=desc&view=4'
+                => 'https://www.anisearch.de/anime/index/page-1?char=all&dubbed=ja&sort=newest&order=desc&view=4'
             ]
         ],
         'trailers' => [
@@ -72,7 +72,7 @@ class AnisearchBridge extends BridgeAbstract
                     $ytlink = <<<EOT
                         <br /><iframe width="560" height="315" src="$trailer" title="YouTube video player"
                         frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                        referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+                        referrerpolicy="strict-origin" allowfullscreen></iframe>
                     EOT;
                 }
             }

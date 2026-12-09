@@ -3,7 +3,7 @@
 class FinanzflussBridge extends BridgeAbstract
 {
     const MAINTAINER = 'Tone866';
-    const NAME = 'finanzfluss Bridge';
+    const NAME = 'finanzfluss';
     const URI = 'https://www.finanzfluss.de/blog';
     const CACHE_TIMEOUT = 1800; // 30min
     const DESCRIPTION = 'Feed for finanzfluss';
@@ -22,19 +22,9 @@ class FinanzflussBridge extends BridgeAbstract
             $domarticle = getSimpleHTMLDOM($url);
             $content = $domarticle->find('div.content', 0);
 
-            //get header-image and set absolute src
+            //get header-image
             $headerimage = $domarticle->find('div.article-header-image', 0);
             $headerimageimg = $headerimage->find('img[src]', 0);
-            $src = $headerimageimg->src;
-            $headerimageimg->src = $baseurl . $src;
-            $headerimageimg->srcset = $baseurl . $src;
-
-            //set absolute src for all img
-            foreach ($content->find('img[src]') as $img) {
-                $src = $img->src;
-                $img->src = $baseurl . $src;
-                $img->srcset = $baseurl . $src;
-            }
 
             //remove unwanted stuff
             foreach ($content->find('div.newsletter-signup') as $element) {

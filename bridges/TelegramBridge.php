@@ -2,7 +2,7 @@
 
 class TelegramBridge extends BridgeAbstract
 {
-    const NAME = 'Telegram Bridge';
+    const NAME = 'Telegram';
     const URI = 'https://t.me';
     const DESCRIPTION = 'Returns newest posts from a *public* Telegram channel';
     const MAINTAINER = 'VerifiedJoseph';
@@ -36,6 +36,7 @@ class TelegramBridge extends BridgeAbstract
 
     const CACHE_TIMEOUT = 60 * 60; // 1h
     private $feedName = '';
+    private $feedIcon = '';
 
     private $enclosures = [];
     private $itemTitle = '';
@@ -55,13 +56,22 @@ class TelegramBridge extends BridgeAbstract
 
             $dom = getSimpleHTMLDOM($url);
 
-            $channelTitle = $dom->find('div.tgme_channel_info_header_title span', 0)->plaintext ?? '';
-            $channelTitle = htmlspecialchars_decode($channelTitle, ENT_QUOTES);
-            $this->feedName = $channelTitle . ' (@' . $this->normalizeUsername() . ')';
+            if (!$this->feedName) {
+                $channelTitle = $dom->find('div.tgme_channel_info_header_title span', 0)->plaintext ?? '';
+                $channelTitle = htmlspecialchars_decode($channelTitle, ENT_QUOTES);
+                $this->feedName = $channelTitle . ' (@' . $this->normalizeUsername() . ')';
+            }
+
+            if (!$this->feedIcon) {
+                $photoImg = $dom->find('i.tgme_page_photo_image img', 0);
+                if ($photoImg) {
+                    $this->feedIcon = $photoImg->src;
+                }
+            }
 
             $messages = $dom->find('div.tgme_widget_message_wrap.js-widget_message_wrap');
             if (!$channelTitle && !$messages) {
-                throw new \Exception('Unable to find channel. The channel is non-existing or non-public.');
+                throwClientException('Unable to find channel. The channel is non-existing or non-public.');
             }
 
             foreach (array_reverse($messages) as $message) {
@@ -70,10 +80,18 @@ class TelegramBridge extends BridgeAbstract
 
                 $item = [];
 
-                $item['uri'] = $message->find('a.tgme_widget_message_date', 0)->href;
+                $var = $message->find('a.tgme_widget_message_date', 0);
+                if ($var) {
+                    $item['uri'] = $var->href;
+                }
                 $item['content'] = $this->processContent($message);
                 $item['title'] = $this->itemTitle;
-                $item['timestamp'] = $message->find('span.tgme_widget_message_meta', 0)->find('time', 0)->datetime;
+
+                $var1 = $message->find('span.tgme_widget_message_meta', 0);
+                if ($var1) {
+                    $item['timestamp'] = $var1->find('time', 0)->datetime;
+                }
+
                 $item['enclosures'] = $this->enclosures;
 
                 $messageOwner = $message->find('a.tgme_widget_message_owner_name', 0);
@@ -92,7 +110,7 @@ class TelegramBridge extends BridgeAbstract
             }
         }
 
-        $this->logger->info(sprintf('Fetched %s messages from %s pages (%s)', count($this->items), $pages, $url));
+        $this->logger->debug(sprintf('Fetched %s messages from %s pages (%s)', count($this->items), $pages, $url));
 
         $this->items = array_reverse($this->items);
     }
@@ -101,12 +119,6 @@ class TelegramBridge extends BridgeAbstract
     {
         $message = '';
 
-        $notSupported = $messageDiv->find('div.message_media_not_supported_wrap', 0);
-        if ($notSupported) {
-            // For unknown reasons, the telegram preview page omits the content of this post
-            $message = 'RSS-Bridge was unable to find the content of this post.<br><br>' . $notSupported->innertext;
-        }
-
         if ($messageDiv->find('div.tgme_widget_message_forwarded_from', 0)) {
             $message .= $messageDiv->find('div.tgme_widget_message_forwarded_from', 0)->innertext . '<br><br>';
         }
@@ -114,6 +126,9 @@ class TelegramBridge extends BridgeAbstract
         if ($messageDiv->find('a.tgme_widget_message_reply', 0)) {
             $message .= $this->processReply($messageDiv);
         }
+
+        // The forwarded-from header and the reply quote are not content of this post
+        $headerLength = strlen($message);
 
         if ($messageDiv->find('div.tgme_widget_message_sticker_wrap', 0)) {
             $message .= $this->processSticker($messageDiv);
@@ -155,6 +170,12 @@ class TelegramBridge extends BridgeAbstract
             $message .= $this->processLocation($messageDiv);
         }
 
+        $notSupported = $messageDiv->find('div.message_media_not_supported_wrap', 0);
+        if ($notSupported && strlen($message) === $headerLength) {
+            // For unknown reasons, the telegram preview page omits the content of this post
+            $message .= (string) $notSupported->innertext;
+        }
+
         return $message;
     }
 
@@ -173,6 +194,14 @@ class TelegramBridge extends BridgeAbstract
             return $this->feedName . ' - Telegram';
         }
         return parent::getName();
+    }
+
+    public function getIcon()
+    {
+        if ($this->feedIcon) {
+            return $this->feedIcon;
+        }
+        return parent::getIcon();
     }
 
     private function processReply($messageDiv)
