@@ -204,7 +204,7 @@ class InstagramBridge extends BridgeAbstract
                     break;
                 case 'GraphImage':
                     $item['content'] = '<a href="' . htmlentities($item['uri']) . '" target="_blank">';
-                    $item['content'] .= '<img src="' . htmlentities($mediaURI) . '" alt="' . $item['title'] . '" />';
+                    $item['content'] .= '<img style="margin:1em;width:360px;height:auto;" src="' . htmlentities($mediaURI) . '" alt="' . $item['title'] . '" />';
                     $item['content'] .= '</a><br><br>' . nl2br(preg_replace($pattern, $replace, htmlentities($textContent)));
                     $item['enclosures'] = [$mediaURI];
                     break;
