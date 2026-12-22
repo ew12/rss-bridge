@@ -244,9 +244,7 @@ class InstagramBridge extends BridgeAbstract
                 if (in_array($singleMedia->display_url, $enclosures)) {
                     continue; // check if not added yet
                 }
-                $content .= '<a href="' . $singleMedia->display_url . '" target="_blank">';
-                $content .= '<img style="margin:1em;width:360px;height:auto;" src="' . $singleMedia->display_url . '" alt="' . $postTitle . '" />';
-                $content .= '</a><br>';
+                $content .= '<img style="margin:1em;width:360px;height:auto;" src="' . $singleMedia->display_url . '" alt="' . $postTitle . '" />&nbsp;&nbsp;';
                 $enclosures[] = $singleMedia->display_url;
             }
         }
